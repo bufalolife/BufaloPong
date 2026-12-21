@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Pong Tactique à Distance</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; height: 100%; background: #0b0b14; color: #e8e8f0;
+    font-family: 'Segoe UI', Arial, sans-serif; overflow: hidden; overscroll-behavior: none;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  h1 { margin: 10px 0 4px; font-size: 18px; letter-spacing: 2px; text-align:center; }
+  .screen { width: 100%; max-width: 820px; padding: 8px 16px; display: flex; flex-direction: column; align-items: center; flex: 1; min-height:0; }
+  .hidden { display: none !important; }
+  button {
+    background: linear-gradient(180deg,#4455dd,#2233aa);
+    color: #fff; border: none; border-radius: 10px;
+    padding: 14px 22px; font-size: 16px; margin: 8px; cursor: pointer;
+    box-shadow: 0 3px 0 #111a66; min-width: 220px;
+  }
+  button:active { transform: translateY(2px); box-shadow: none; }
+  button.alt { background: linear-gradient(180deg,#dd5577,#aa2244); box-shadow: 0 3px 0 #660022; }
+  input[type=text] {
+    font-size: 18px; padding: 10px; border-radius: 8px; border: 2px solid #4455dd;
+    text-align: center; width: 220px; background:#1a1a2c; color:#fff;
+  }
+  .code-box {
+    font-size: 30px; letter-spacing: 3px; background: #1a1a2c; border: 2px solid #55e0ff;
+    padding: 10px 18px; border-radius: 10px; margin: 12px 0; text-align:center;
+  }
+  .hint { opacity: 0.75; font-size: 13px; text-align: center; max-width: 480px; margin: 6px 0 14px; }
+  .dots { display: flex; gap: 6px; margin: 2px 0; justify-content:center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #333355; }
+  .dot.on { background: #ffdd55; box-shadow: 0 0 6px #ffdd55; }
+  #scorebar {
+    display: flex; justify-content: space-between; align-items: center;
+    width: 100%; max-width: 800px; padding: 2px 10px; font-size: 14px;
+  }
+  .scoreside { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .scorenum { font-size: 26px; font-weight: bold; line-height: 1; }
+  .scorecap { font-size: 10px; opacity: 0.6; letter-spacing: 1px; text-transform: uppercase; }
+  #format-label { opacity: 0.8; font-size: 12px; text-align: center; }
+  #canvasWrap { position: relative; width: 100%; max-width: 800px; }
+  canvas {
+    background: #111122; border: 3px solid #4444aa; width: 100%; max-height: 62vh; height: auto; display: block;
+    box-shadow: 0 0 25px rgba(80,80,255,0.35); touch-action: none; margin: 0 auto; cursor: crosshair;
+  }
+  #overlayText {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 36px; color: #ffdd55; text-shadow: 0 0 12px #ffaa00; pointer-events: none;
+    text-align: center; padding: 10px;
+  }
+  #overlayText span.small { font-size: 16px; color: #e8e8f0; margin-top: 8px; text-shadow:none; }
+  .kbhint { font-size: 12px; opacity: 0.75; text-align: center; margin-top: 8px; line-height: 1.5; }
+  #endBanner { font-size: 20px; text-align: center; margin: 14px 0; line-height: 1.5; }
+  #endBanner b { color: #ffdd55; }
+  .ruletext { background:#1a1a2c; border:2px solid #4455dd; border-radius:10px; padding:14px 20px; text-align:center; margin:10px 0; }
+
+  #rotateWarning {
+    display: none; position: fixed; inset: 0; background: #0b0b14;
+    z-index: 999; align-items: center; justify-content: center; flex-direction: column;
+    text-align: center; padding: 20px;
+  }
+  #rotateWarning.active { display: flex; }
+</style>
+</head>
+<body>
+
+<h1>🏓 PONG TACTIQUE — À DISTANCE</h1>
+
+<!-- MENU -->
+<div id="screen-menu" class="screen">
+  <p class="hint">Un joueur crée la partie et reçoit un code à partager. L'autre entre ce code pour rejoindre.</p>
+  <button onclick="uiCreateGame()">➕ Créer une partie</button>
+  <button class="alt" onclick="goToScreen('join')">🔗 Rejoindre une partie</button>
+</div>
+
+<!-- JOIN FORM -->
+<div id="screen-join" class="screen hidden">
+  <p class="hint">Entre le code donné par ton adversaire :</p>
+  <input type="text" id="joinCodeInput" placeholder="EX: 4821" maxlength="6" inputmode="numeric">
+  <div>
+    <button onclick="uiJoinGame()">Rejoindre</button>
+    <button class="alt" onclick="cancelAndReset()">Retour</button>
+  </div>
+  <p id="joinStatus" class="hint"></p>
+</div>
+
+<!-- HOST WAIT -->
+<div id="screen-hostwait" class="screen hidden">
+  <p class="hint">Partage ce code à ton adversaire :</p>
+  <div class="code-box" id="hostCodeBox">...</div>
+  <p class="hint" id="hostWaitStatus">En attente de connexion…</p>
+  <button class="alt" onclick="cancelAndReset()">Annuler</button>
+</div>
+
+<!-- FORMAT / START (host only) -->
+<div id="screen-format" class="screen hidden">
+  <p class="hint">✅ Adversaire connecté !</p>
+  <div class="ruletext">
+    🏆 Match en <b>3 manches</b> (gagnant au meilleur des 3)<br>
+    🎯 Chaque manche se gagne au <b>premier à 3 points</b>
+  </div>
+  <button onclick="hostStartGame()">🚀 Démarrer la partie</button>
+</div>
+
+<!-- WAIT FOR HOST TO START (client only) -->
+<div id="screen-waitstart" class="screen hidden">
+  <p class="hint">✅ Connecté à l'hôte !</p>
+  <div class="ruletext">
+    🏆 Match en <b>3 manches</b> (gagnant au meilleur des 3)<br>
+    🎯 Chaque manche se gagne au <b>premier à 3 points</b>
+  </div>
+  <p class="hint">En attente que l'hôte démarre la partie…</p>
+</div>
+
+<!-- GAME -->
+<div id="screen-game" class="screen hidden">
+  <div id="scorebar">
+    <div class="scoreside">
+      <div class="scorenum" id="setsLeft">0</div>
+      <div class="scorecap">Manches</div>
+      <div class="dots" id="dotsLeft"></div>
+    </div>
+    <div id="format-label">Manche <span id="setNum">1</span>/3<br><small>BO3 — manches à 3 pts</small></div>
+    <div class="scoreside">
+      <div class="scorenum" id="setsRight">0</div>
+      <div class="scorecap">Manches</div>
+      <div class="dots" id="dotsRight"></div>
+    </div>
+  </div>
+  <div id="canvasWrap">
+    <canvas id="game" width="800" height="480"></canvas>
+    <div id="overlayText"></div>
+  </div>
+  <p class="kbhint" id="deviceHint">
+    📱 Téléphone : glisse ton doigt sur l'écran pour déplacer ta raquette. Un tap rapide (sans glisser) = tir.<br>
+    🖥️ PC : déplace la souris pour te positionner, clique pour tirer.
+  </p>
+</div>
+
+<!-- END SCREEN -->
+<div id="screen-end" class="screen hidden">
+  <div id="endBanner"></div>
+  <button id="rejouerBtn" onclick="hostRequestRestart()">🔁 Rejouer</button>
+  <button class="alt" onclick="cancelAndReset()">🏠 Menu principal</button>
+</div>
+
+<!-- ROTATE WARNING (mobile portrait) -->
+<div id="rotateWarning">
+  <div style="font-size:60px;">🔄</div>
+  <p style="font-size:18px; max-width:300px;">Tourne ton téléphone en mode <b>paysage</b> pour jouer dans de bonnes conditions.</p>
+</div>
+
+<script>
+/* ============================ CONFIG ============================ */
+const W = 800, H = 480;
+const PADDLE_W = 14, PADDLE_H = 90;
+const SHOT_SPEED = 9, SHOT_COOLDOWN = 1500, FREEZE_DURATION = 1500;
+const READY_COUNTDOWN = 3000;
+const SET_RESULT_PAUSE = 2500;
+const BROADCAST_INTERVAL = 50;
+const MOVE_SEND_INTERVAL = 40;
+const POINTS_PER_SET = 3;
+const SETS_TO_WIN = 2;
+const TAP_MAX_DIST = 18;
+const TAP_MAX_TIME = 250;
+
+/* ============================ RESEAU (WebSocket) ============================ */
+let ws = null, isHost = false, myRole = null, roomCode = null;
+
+function wsUrl() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  return proto + '://' + location.host;
+}
+
+function goToScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+  document.getElementById('screen-' + name).classList.remove('hidden');
+  checkOrientation();
+}
+
+function sendMsg(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function uiCreateGame() {
+  goToScreen('hostwait');
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => sendMsg({ type: 'create' });
+  ws.onmessage = e => handleMessage(JSON.parse(e.data));
+  ws.onclose = () => handleDisconnect();
+  ws.onerror = () => { document.getElementById('hostWaitStatus').textContent = 'Erreur de connexion au serveur.'; };
+}
+
+function uiJoinGame() {
+  const raw = document.getElementById('joinCodeInput').value.trim();
+  if (!raw) return;
+  document.getElementById('joinStatus').textContent = 'Connexion en cours…';
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => sendMsg({ type: 'join', code: raw });
+  ws.onmessage = e => handleMessage(JSON.parse(e.data));
+  ws.onclose = () => handleDisconnect();
+  ws.onerror = () => { document.getElementById('joinStatus').textContent = 'Erreur de connexion au serveur.'; };
+}
+
+function cancelAndReset() {
+  if (ws) { try { ws.onclose = null; ws.close(); } catch (e) {} }
+  ws = null; isHost = false; myRole = null; roomCode = null; prevPhase = null;
+  goToScreen('menu');
+}
+
+function handleDisconnect() {
+  const gameVisible = !document.getElementById('screen-game').classList.contains('hidden');
+  const endVisible = !document.getElementById('screen-end').classList.contains('hidden');
+  if (gameVisible || endVisible) alert('Connexion au serveur perdue.');
+  cancelAndReset();
+}
+
+function handleMessage(data) {
+  switch (data.type) {
+    case 'created':
+      roomCode = data.code; isHost = true; myRole = 'left';
+      document.getElementById('hostCodeBox').textContent = roomCode;
+      break;
+    case 'opponentJoined':
+      goToScreen('format');
+      break;
+    case 'joined':
+      isHost = false; myRole = 'right';
+      goToScreen('waitstart');
+      break;
+    case 'joinError':
+      document.getElementById('joinStatus').textContent = data.message;
+      break;
+    case 'start':
+      goToScreen('game');
+      requestAnimationFrame(clientTick);
+      break;
+    case 'state':
+      latestState = data.state;
+      break;
+    case 'move':
+      // Reçu uniquement côté hôte, envoyé par le client (toujours 'right')
+      remotePaddleY = data.y;
+      break;
+    case 'shoot':
+      // Reçu uniquement côté hôte, vient toujours du client
+      pendingShots.push('right');
+      break;
+    case 'requestRestart':
+      initState(); goToScreen('game'); requestAnimationFrame(hostTick);
+      break;
+    case 'peerLeft':
+      alert('Ton adversaire s\'est déconnecté.');
+      cancelAndReset();
+      break;
+  }
+}
+
+function hostStartGame() {
+  sendMsg({ type: 'start' });
+  initState();
+  goToScreen('game');
+  requestAnimationFrame(hostTick);
+}
+
+function hostRequestRestart() {
+  if (isHost) {
+    initState(); goToScreen('game'); requestAnimationFrame(hostTick);
+  } else {
+    sendMsg({ type: 'requestRestart' });
+    document.getElementById('endBanner').textContent = 'Demande envoyée, en attente de l\'hôte…';
+  }
+}
+
+/* ============================ ETAT DE JEU (autorité = hôte) ============================ */
+let state = null;
+let pendingShots = [];
+let latestState = null;
+let prevPhase = null;
+let lastBroadcast = 0;
+
+// Position voulue de CHAQUE paddle, pilotée par le pointeur local (souris/doigt)
+let localPaddleY = H / 2 - PADDLE_H / 2;   // paddle que JE contrôle (left si host, right si client)
+let remotePaddleY = H / 2 - PADDLE_H / 2;  // reçu du client, appliqué par l'hôte au paddle droit
+
+function freshPaddle() { return { y: H / 2 - PADDLE_H / 2, frozenUntil: 0, lastShot: -Infinity }; }
+
+function initState() {
+  state = {
+    left: freshPaddle(), right: freshPaddle(),
+    ball: { x: W / 2, y: H / 2, vx: 0, vy: 0, size: 10 },
+    shots: [],
+    points: { left: 0, right: 0 },
+    sets: { left: 0, right: 0 },
+    currentSet: 1,
+    phase: 'countdown',
+    countdownEnd: performance.now() + READY_COUNTDOWN,
+    countdownRemaining: READY_COUNTDOWN / 1000,
+    setResultEnd: 0,
+    setWinner: null,
+    winner: null,
+    nextDir: Math.random() < 0.5 ? -1 : 1
+  };
+  pendingShots = [];
+  prevPhase = null;
+  localPaddleY = H / 2 - PADDLE_H / 2;
+  remotePaddleY = H / 2 - PADDLE_H / 2;
+}
+
+function isFrozen(p, now) { return now < p.frozenUntil; }
+
+function applyPaddlePositions() {
+  const now = performance.now();
+  if (!isFrozen(state.left, now)) {
+    state.left.y = Math.max(0, Math.min(H - PADDLE_H, localPaddleY));
+  }
+  if (!isFrozen(state.right, now)) {
+    state.right.y = Math.max(0, Math.min(H - PADDLE_H, remotePaddleY));
+  }
+}
+
+function attemptShot(role) {
+  const now = performance.now();
+  const p = state[role];
+  if (isFrozen(p, now)) return;
+  if (now - p.lastShot < SHOT_COOLDOWN) return;
+  p.lastShot = now;
+  state.shots.push({
+    x: role === 'left' ? 30 + PADDLE_W : W - 30 - PADDLE_W,
+    y: p.y + PADDLE_H / 2,
+    vx: role === 'left' ? SHOT_SPEED : -SHOT_SPEED,
+    owner: role
+  });
+}
+
+function processShots() {
+  const now = performance.now();
+  for (let i = state.shots.length - 1; i >= 0; i--) {
+    const s = state.shots[i];
+    s.x += s.vx;
+    const targetRole = s.owner === 'left' ? 'right' : 'left';
+    const tx = targetRole === 'left' ? 30 : W - 30 - PADDLE_W;
+    const target = state[targetRole];
+    if (s.x >= tx && s.x <= tx + PADDLE_W && s.y >= target.y && s.y <= target.y + PADDLE_H) {
+      target.frozenUntil = now + FREEZE_DURATION;
+      state.shots.splice(i, 1); continue;
+    }
+    if (s.x < 0 || s.x > W) state.shots.splice(i, 1);
+  }
+}
+
+function moveBallAndCheck() {
+  const b = state.ball;
+  b.x += b.vx; b.y += b.vy;
+  if (b.y <= 0 || b.y >= H - b.size) b.vy *= -1;
+
+  const lx = 30, rx = W - 30 - PADDLE_W;
+  if (b.x <= lx + PADDLE_W && b.x >= lx && b.y + b.size >= state.left.y && b.y <= state.left.y + PADDLE_H) {
+    b.vx = Math.min(Math.abs(b.vx) * 1.03, 14);
+    b.vy = ((b.y - (state.left.y + PADDLE_H / 2)) / (PADDLE_H / 2)) * 6;
+  }
+  if (b.x + b.size >= rx && b.x <= rx + PADDLE_W && b.y + b.size >= state.right.y && b.y <= state.right.y + PADDLE_H) {
+    b.vx = -Math.min(Math.abs(b.vx) * 1.03, 14);
+    b.vy = ((b.y - (state.right.y + PADDLE_H / 2)) / (PADDLE_H / 2)) * 6;
+  }
+
+  if (b.x < -20) { state.points.right++; state.nextDir = -1; afterGoal('right'); }
+  else if (b.x > W + 20) { state.points.left++; state.nextDir = 1; afterGoal('left'); }
+}
+
+function afterGoal(scoringRole) {
+  const now = performance.now();
+  if (state.points[scoringRole] >= POINTS_PER_SET) {
+    state.sets[scoringRole]++;
+    state.setWinner = scoringRole;
+    if (state.sets[scoringRole] >= SETS_TO_WIN) {
+      state.phase = 'ended'; state.winner = scoringRole; return;
+    }
+    state.phase = 'setresult';
+    state.setResultEnd = now + SET_RESULT_PAUSE;
+    return;
+  }
+  resetForNextPoint(now);
+}
+
+function resetForNextPoint(now) {
+  state.left.y = H / 2 - PADDLE_H / 2;
+  state.right.y = H / 2 - PADDLE_H / 2;
+  state.left.frozenUntil = 0; state.right.frozenUntil = 0;
+  state.shots = [];
+  state.phase = 'countdown';
+  state.countdownEnd = now + READY_COUNTDOWN;
+}
+
+function launchBallFixed() {
+  state.ball.x = W / 2; state.ball.y = H / 2;
+  state.ball.vx = 5 * state.nextDir;
+  state.ball.vy = (Math.random() * 4 - 2);
+}
+
+/* ============================ BOUCLE HOTE ============================ */
+function hostTick() {
+  const now = performance.now();
+
+  if (state.phase === 'countdown') {
+    state.countdownRemaining = Math.max(0, (state.countdownEnd - now) / 1000);
+    if (now >= state.countdownEnd) { launchBallFixed(); state.phase = 'playing'; }
+  } else if (state.phase === 'playing') {
+    applyPaddlePositions();
+    while (pendingShots.length) attemptShot(pendingShots.shift());
+    processShots();
+    moveBallAndCheck();
+  } else if (state.phase === 'setresult') {
+    applyPaddlePositions();
+    if (now >= state.setResultEnd) {
+      state.points = { left: 0, right: 0 };
+      state.currentSet++;
+      resetForNextPoint(now);
+    }
+  } else {
+    applyPaddlePositions();
+  }
+
+  if (now - lastBroadcast >= BROADCAST_INTERVAL) {
+    lastBroadcast = now;
+    sendMsg({ type: 'state', state: state });
+  }
+
+  checkPhaseChange(state);
+  draw(state);
+
+  if (state.phase !== 'ended') requestAnimationFrame(hostTick);
+  else sendMsg({ type: 'state', state: state });
+}
+
+/* ============================ BOUCLE CLIENT ============================ */
+let lastMoveSent = 0;
+function clientTick() {
+  const now = performance.now();
+  if (now - lastMoveSent >= MOVE_SEND_INTERVAL) {
+    lastMoveSent = now;
+    sendMsg({ type: 'move', y: localPaddleY });
+  }
+  if (latestState) { checkPhaseChange(latestState); draw(latestState); }
+  if (!latestState || latestState.phase !== 'ended') requestAnimationFrame(clientTick);
+}
+
+function checkPhaseChange(s) {
+  if (s.phase === 'ended' && prevPhase !== 'ended') showEndScreen(s);
+  prevPhase = s.phase;
+}
+
+function showEndScreen(s) {
+  const winnerLabel = s.winner === 'left' ? 'JOUEUR GAUCHE' : 'JOUEUR DROIT';
+  document.getElementById('endBanner').innerHTML =
+    `🏆 <b>${winnerLabel}</b> remporte le match !<br>Score en manches : ${s.sets.left} — ${s.sets.right}`;
+  document.getElementById('rejouerBtn').style.display = isHost ? 'inline-block' : 'none';
+  if (!isHost) document.getElementById('endBanner').innerHTML += '<br><small>(seul l\'hôte peut relancer)</small>';
+  setTimeout(() => goToScreen('end'), 300);
+}
+
+/* ============================ RENDU ============================ */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlayText');
+
+function draw(s) {
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#333355'; ctx.setLineDash([8, 10]);
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
+
+  drawPaddle(30, s.left, '#55e0ff');
+  drawPaddle(W - 30 - PADDLE_W, s.right, '#ff5577');
+
+  if (s.phase === 'playing') {
+    ctx.fillStyle = '#fff'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 8;
+    ctx.fillRect(s.ball.x, s.ball.y, s.ball.size, s.ball.size);
+    ctx.shadowBlur = 0;
+  }
+
+  (s.shots || []).forEach(sh => {
+    ctx.fillStyle = sh.owner === 'left' ? '#55e0ff' : '#ff5577';
+    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(sh.x, sh.y, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  document.getElementById('setsLeft').textContent = s.sets.left;
+  document.getElementById('setsRight').textContent = s.sets.right;
+  document.getElementById('setNum').textContent = Math.min(s.currentSet, 3);
+  renderDots('dotsLeft', s.points.left);
+  renderDots('dotsRight', s.points.right);
+
+  if (s.phase === 'countdown') {
+    const n = Math.ceil(s.countdownRemaining);
+    overlay.innerHTML = (n > 0 ? n : 'GO !') + '<span class="small">Prêt ?</span>';
+  } else if (s.phase === 'setresult') {
+    const label = s.setWinner === 'left' ? 'JOUEUR GAUCHE' : 'JOUEUR DROIT';
+    overlay.innerHTML = `🎉 Manche ${s.currentSet}<span class="small">Remportée par ${label}<br>Manches : ${s.sets.left} — ${s.sets.right}</span>`;
+  } else {
+    overlay.innerHTML = '';
+  }
+}
+
+function renderDots(elId, points) {
+  const el = document.getElementById(elId);
+  el.innerHTML = '';
+  for (let i = 0; i < POINTS_PER_SET; i++) {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < points ? ' on' : '');
+    el.appendChild(d);
+  }
+}
+
+function drawPaddle(x, p, color) {
+  const now = performance.now();
+  const frozen = now < p.frozenUntil;
+  if (frozen) {
+    const remaining = Math.max(0, (p.frozenUntil - now) / 1000).toFixed(1);
+    ctx.fillStyle = 'rgba(150,220,255,0.9)'; ctx.shadowColor = '#aee9ff'; ctx.shadowBlur = 20;
+    ctx.fillRect(x - 2, p.y - 2, PADDLE_W + 4, PADDLE_H + 4);
+    ctx.fillStyle = '#fff'; ctx.font = '14px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(remaining + 's', x + PADDLE_W / 2, p.y - 8);
+  }
+  ctx.shadowBlur = frozen ? 0 : 10; ctx.shadowColor = color;
+  ctx.fillStyle = frozen ? '#335577' : color;
+  ctx.fillRect(x, p.y, PADDLE_W, PADDLE_H);
+  ctx.shadowBlur = 0;
+}
+
+/* ============================ ENTREES : SOURIS (PC) + DOIGT (mobile), via Pointer Events ============================ */
+let touchActive = false;
+let touchStart = { x: 0, y: 0, t: 0 };
+
+function canvasYFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scale = H / rect.height;
+  let y = (e.clientY - rect.top) * scale - PADDLE_H / 2;
+  return Math.max(0, Math.min(H - PADDLE_H, y));
+}
+
+function triggerShoot() {
+  if (isHost) pendingShots.push('left');
+  else sendMsg({ type: 'shoot' });
+}
+
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'mouse') {
+    localPaddleY = canvasYFromEvent(e);
+    triggerShoot(); // clic = tir immédiat
+  } else {
+    touchActive = true;
+    touchStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+    localPaddleY = canvasYFromEvent(e);
+  }
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') {
+    localPaddleY = canvasYFromEvent(e);
+  } else if (touchActive) {
+    localPaddleY = canvasYFromEvent(e);
+  }
+});
+
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'mouse') {
+    const dt = performance.now() - touchStart.t;
+    const dist = Math.hypot(e.clientX - touchStart.x, e.clientY - touchStart.y);
+    touchActive = false;
+    if (dt <= TAP_MAX_TIME && dist <= TAP_MAX_DIST) {
+      triggerShoot(); // tap rapide sans glisser = tir
+    }
+  }
+});
+
+canvas.addEventListener('pointercancel', () => { touchActive = false; });
+canvas.addEventListener('pointerleave', e => { if (e.pointerType !== 'mouse') touchActive = false; });
+
+// Si l'hôte déplace sa souris/doigt AVANT que la partie démarre, pas grave : localPaddleY est déjà initialisé.
+
+/* ============================ Rotation écran (mobile) ============================ */
+function checkOrientation() {
+  const isGameScreen = !document.getElementById('screen-game').classList.contains('hidden');
+  const isPortraitNarrow = window.matchMedia('(orientation: portrait) and (max-width: 900px)').matches;
+  document.getElementById('rotateWarning').classList.toggle('active', isGameScreen && isPortraitNarrow);
+}
+window.addEventListener('resize', checkOrientation);
+window.addEventListener('orientationchange', checkOrientation);
+setInterval(checkOrientation, 500);
+
+goToScreen('menu');
+</script>
+</body>
+</html>
